@@ -16,7 +16,9 @@ from .inventory import import_inventory
 
 
 @asynccontextmanager
-async def open_link(directory: Path, *, discovery: bool = False):
+async def open_link(
+    directory: Path, *, discovery: bool = False, name: str = "World-Link"
+):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     # HA mounts this import namespace once at bootstrap, before any driver downloads.
     (directory / "custom_components").mkdir(mode=0o700, exist_ok=True)
@@ -29,7 +31,9 @@ async def open_link(directory: Path, *, discovery: bool = False):
     config = directory / "configuration.yaml"
     # This managed directory is separate from any external HA installation.
     # Zeroconf depends on HA's API. Never expose it on the LAN.
-    settings = "homeassistant:\n  name: World-Link\n  unit_system: metric\n"
+    if not name or not all(c.isalnum() or c in "- " for c in name):
+        raise ValueError("Invalid instance name")
+    settings = f"homeassistant:\n  name: {name}\n  unit_system: metric\n"
     if discovery:
         settings += (
             "http:\n  server_host: 127.0.0.1\n  server_port: 18673\nzeroconf:\nssdp:\n"

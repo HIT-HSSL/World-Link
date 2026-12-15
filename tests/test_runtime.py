@@ -50,3 +50,18 @@ async def test_headless_device_lifecycle(tmp_path):
             assert (await link.get_state(entry.entity_id))["state"] == "on"
         finally:
             unsubscribe()
+
+
+@pytest.mark.asyncio
+async def test_empty_messaging_directory_does_not_start_login(tmp_path):
+    from world_link.im import messaging
+
+    async def receive(event):
+        pytest.fail("Unexpected inbound message")
+
+    accounts = messaging(tmp_path)
+    await accounts.start(receive)
+    try:
+        assert not (await accounts.pending_auth({}))["authentications"]
+    finally:
+        await accounts.close()
