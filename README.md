@@ -42,7 +42,7 @@ updates for review. Check the pinned wheels and repeat the tests before merging.
 | Domain | Local verification on Windows with Python 3.14 |
 | --- | --- |
 | midea, wled | Component loading and opening and cancelling setup |
-| airgradient, elgato, nanoleaf | Download, SHA-256 verification and component loading |
+| airgradient, elgato, nanoleaf, broadlink, openrgb, hyperion, govee_light_local, lifx, fully_kiosk, heos, squeezebox, adguard | SHA-256 verified dependency download, component load and initial configuration flow |
 | xiaomi_home | Optional external integration. Review the [upstream license](https://github.com/XiaoMi/ha_xiaomi_home/tree/v0.5.0) before downloading. Pairing has not been verified here. |
 
 The `loadable` field identifies integrations enabled for loading. An
@@ -51,9 +51,36 @@ Use `await link.configure("start", integration="wled")` to open a flow,
 then pass its `flow_id` to `configure("submit", flow_id=..., input=...)`
 or `configure("cancel", flow_id=...)`. Keep authorization responses private.
 
+## Messaging
+
+Install with `python -m pip install ".[im]"` for QQ Bot and personal Weixin iLink.
+These native World-Link connectors run in the same process and have their own
+account lifecycle. They do not require a running Home Assistant instance.
+
+```python
+from pathlib import Path
+from world_link.im import messaging
+
+async def start_qq(directory: Path, on_message):
+    accounts = messaging(directory)
+    await accounts.start(on_message)
+    try:
+        challenge = await accounts.begin_auth({"platform": "qq"})
+        return accounts, challenge
+    except BaseException:
+        await accounts.close()
+        raise
+```
+
+Use `weixin` for Weixin. Poll `await accounts.auth_status(challenge)` and show
+any QR challenge only to the account owner. The async message callback returns
+a `DeviceEventReceipt` with the corresponding event ID after durable delivery.
+Use `await accounts.close()` on shutdown. Never share account storage or
+run two managers against the same directory. Automated tests use fake gateways.
+
 ## Development
 
-Install `pytest` and `pytest-asyncio` alongside the package and run
+Install the IM extra, `pytest` and `pytest-asyncio` alongside the package and run
 `python -I -m pytest -q`. The test uses HA registries and a simulated light.
 Physical device control requires separate hardware validation.
 

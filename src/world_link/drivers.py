@@ -53,7 +53,11 @@ def _metadata(key, status):
         "loadable": key in INSTALLABLE or key in BUILTIN,
     }
     if key in WHEELS:
-        row["setup"] = "host"
+        row["setup"] = (
+            "host"
+            if key in {"airgradient", "elgato", "nanoleaf", "heos"}
+            else "config_flow"
+        )
         row["package"] = WHEELS[key][0].split("/")[-1]
     elif key == "xiaomi_home":
         row["setup"] = "oauth"
@@ -87,7 +91,9 @@ async def ensure_driver(hass, domain):
             return {"status": "adapter_missing"}
         # Only use a pinned wheel matching the adapter shipped with this HA build.
         package, version, *_ = WHEELS[domain][0].split("/")[-1].split("-")
-        if integration.requirements != [f"{package}=={version}"]:
+        if [r.lower().replace("-", "_") for r in integration.requirements] != [
+            f"{package.lower()}=={version}"
+        ]:
             return {"status": "adapter_version_mismatch"}
         try:
             await hass.async_add_executor_job(_install, root, domain)
