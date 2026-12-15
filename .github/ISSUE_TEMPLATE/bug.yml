@@ -1,0 +1,32 @@
+name: Bug report
+description: Report a reproducible failure in World-Link.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: Remove credentials, QR codes, account details and device IDs before posting.
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include OS, Python version, World-Link commit or version and installation method.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the integration domain and whether you used World-Link directly or through WorldAgent.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted diagnostics
+      render: text

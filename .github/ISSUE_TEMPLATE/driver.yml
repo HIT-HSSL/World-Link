@@ -1,0 +1,31 @@
+name: Integration request
+description: Request support for a device or service.
+title: "[Driver] "
+body:
+  - type: input
+    id: device
+    attributes:
+      label: Vendor and model or service
+      description: Omit serial numbers and account identifiers.
+    validations:
+      required: true
+  - type: textarea
+    id: capabilities
+    attributes:
+      label: Required capabilities
+      description: Describe how to pair, read state, control the device or subscribe to events.
+    validations:
+      required: true
+  - type: textarea
+    id: upstream
+    attributes:
+      label: Upstream integration and license
+      description: Link public documentation or an HA domain if known.
+  - type: dropdown
+    id: hardware
+    attributes:
+      label: Can you test with hardware?
+      options:
+        - "Yes"
+        - "No"
+        - "Not applicable"

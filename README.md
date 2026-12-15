@@ -143,3 +143,7 @@ World-Link is derived from the headless device provider in
 of the agent, its resource namespace and its session infrastructure.
 See [LICENSE](LICENSE) for the Apache License 2.0. Third-party integrations
 retain their own licenses.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, driver requests and testing.
