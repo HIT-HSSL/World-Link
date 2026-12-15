@@ -1,0 +1,256 @@
+"""Headless Home Assistant runtime and device API."""
+
+from __future__ import annotations
+
+import asyncio
+from contextlib import asynccontextmanager
+from pathlib import Path
+from types import SimpleNamespace
+
+from homeassistant import bootstrap, core, loader
+from homeassistant.helpers import area_registry, device_registry, entity_registry
+
+from . import drivers
+from .driver_index import BUILTIN, INSTALLABLE
+from .inventory import import_inventory
+
+
+@asynccontextmanager
+async def open_link(directory: Path, *, discovery: bool = False):
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # HA mounts this import namespace once at bootstrap, before any driver downloads.
+    (directory / "custom_components").mkdir(mode=0o700, exist_ok=True)
+    await asyncio.to_thread(drivers.mount_wheels, directory)
+    vendor = directory / "custom_components" / "xiaomi_home"
+    if (vendor / ".world-link").is_file():
+        from .xiaomi import expose_dependencies
+
+        expose_dependencies(vendor)
+    config = directory / "configuration.yaml"
+    # This managed directory is separate from any external HA installation.
+    # Zeroconf depends on HA's API. Never expose it on the LAN.
+    settings = "homeassistant:\n  name: World-Link\n  unit_system: metric\n"
+    if discovery:
+        settings += (
+            "http:\n  server_host: 127.0.0.1\n  server_port: 18673\nzeroconf:\nssdp:\n"
+        )
+    if config.exists():
+        if config.read_text(encoding="utf-8") != settings:
+            raise ValueError(
+                "Use a separate managed state directory for this discovery mode"
+            )
+    else:
+        config.write_text(settings, encoding="utf-8")
+    # runner imports Unix-only fcntl. These startup defaults are internal to the
+    # pinned HA release. Restrict the change to startup in this process.
+    defaults, critical = bootstrap.DEFAULT_INTEGRATIONS, bootstrap.CRITICAL_INTEGRATIONS
+    platforms = bootstrap.BASE_PLATFORMS
+    # Resolve translations only for platform modules shipped in this worker.
+    components = Path(bootstrap.__file__).parent / "components"
+    preload = loader.BASE_PRELOAD_PLATFORMS
+    # HA copies this list into each instance. Loading logbook or recorder
+    # platforms would import the dashboard and SQL stack for every device.
+    bootstrap.BASE_PLATFORMS = platforms.intersection(
+        path.name for path in components.iterdir()
+    )
+    loader.BASE_PRELOAD_PLATFORMS = ["config_flow", "repairs"]
+    bootstrap.DEFAULT_INTEGRATIONS = {"network"}
+    # HA HTTP clients require the network registry even without discovery.
+    bootstrap.CRITICAL_INTEGRATIONS = {"network"}
+    try:
+        hass = await bootstrap.async_setup_hass(
+            SimpleNamespace(
+                config_dir=str(directory.resolve()),
+                verbose=False,
+                log_rotate_days=None,
+                log_file=None,
+                log_no_color=True,
+                debug=False,
+                open_ui=False,
+                safe_mode=False,
+                recovery_mode=False,
+                skip_pip=True,
+                skip_pip_packages=[],
+            )
+        )
+    finally:
+        bootstrap.BASE_PLATFORMS = platforms
+        loader.BASE_PRELOAD_PLATFORMS = preload
+        bootstrap.DEFAULT_INTEGRATIONS, bootstrap.CRITICAL_INTEGRATIONS = (
+            defaults,
+            critical,
+        )
+    if hass is None:
+        raise RuntimeError("Home Assistant initialization failed")
+    try:
+        await hass.async_start()
+        if hass.config.recovery_mode or "frontend" in hass.config.components:
+            raise RuntimeError("Home Assistant did not start in headless mode")
+        yield WorldLink(hass)
+    finally:
+        await hass.async_stop()
+
+
+def _rows(entries, fields):
+    return [{name: getattr(entry, name) for name in fields} for entry in entries]
+
+
+class WorldLink:
+    def __init__(self, hass: core.HomeAssistant):
+        self.hass = hass
+        self._flows = Setup(hass)
+        self._lock = asyncio.Lock()
+
+    async def search(self, query=""):
+        return await drivers.catalog(self.hass, query)
+
+    async def load(self, domain):
+        async with self._lock:
+            return await drivers.load(self.hass, domain)
+
+    async def configure(self, action, **params):
+        async with self._lock:
+            return await self._flows.configure({"action": action, **params})
+
+    async def fetch_inventory(self):
+        return await import_inventory(self)
+
+    async def get_config(self):
+        return {"unit_system": {"temperature": self.hass.config.units.temperature_unit}}
+
+    async def get_states(self):
+        return [state.as_dict() for state in self.hass.states.async_all()]
+
+    async def get_state(self, entity_id):
+        state = self.hass.states.get(entity_id)
+        if state is None:
+            raise RuntimeError("Home Assistant entity was not found")
+        return state.as_dict()
+
+    async def get_entity_registry(self):
+        return _rows(
+            entity_registry.async_get(self.hass).entities.values(),
+            (
+                "entity_id",
+                "platform",
+                "unique_id",
+                "device_id",
+                "area_id",
+                "name",
+                "original_name",
+                "disabled_by",
+                "entity_category",
+            ),
+        )
+
+    async def get_device_registry(self):
+        return _rows(
+            device_registry.async_get(self.hass).devices.values(),
+            (
+                "id",
+                "name",
+                "name_by_user",
+                "area_id",
+                "manufacturer",
+                "model",
+                "disabled_by",
+            ),
+        )
+
+    async def get_area_registry(self):
+        return [
+            {"area_id": a.id, "name": a.name}
+            for a in area_registry.async_get(self.hass).areas.values()
+        ]
+
+    async def call_service(self, domain, service, target, data):
+        await self.hass.services.async_call(
+            domain, service, data, target=target, blocking=True
+        )
+
+    async def subscribe_event(self, event_type, callback):
+        async def receive(event):
+            data = dict(event.data)
+            for key in ("old_state", "new_state"):
+                if isinstance(data.get(key), core.State):
+                    data[key] = data[key].as_dict()
+            await callback({"data": data, "context": {"id": event.context.id}})
+
+        return self.hass.bus.async_listen(event_type, receive)
+
+
+class Setup:
+    """Only expose native setup through programmatic controls, never agent tools."""
+
+    def __init__(self, hass, *, integrations=(*BUILTIN, *INSTALLABLE)):
+        self.integrations = integrations
+        self.hass = hass
+        self.flows = hass.config_entries.flow
+
+    async def configure(self, args):
+        action = args["action"]
+        allowed = self.integrations
+        if action == "list":
+            return {
+                "flows": [
+                    {"flow_id": f["flow_id"], "integration": f["handler"]}
+                    for f in self.flows.async_progress()
+                    if f["handler"] in allowed
+                ]
+            }
+        if action == "start":
+            if args["integration"] not in allowed:
+                raise ValueError("Unsupported integration")
+            if args["integration"] in INSTALLABLE:
+                status = await drivers.ensure_driver(self.hass, args["integration"])
+                if status["status"] != "installed":
+                    return {"type": "abort", "reason": status["status"]}
+            result = await self.flows.async_init(
+                args["integration"], context={"source": "user"}
+            )
+        else:
+            flow_id = args["flow_id"]
+            result = self.flows.async_get(flow_id)
+            if result["handler"] not in allowed:
+                raise ValueError("Unsupported integration")
+            if action == "cancel":
+                self.flows.async_abort(flow_id)
+                return {"type": "cancelled"}
+            if action == "submit":
+                result = await self.flows.async_configure(flow_id, args["input"])
+            elif action == "get":
+                result = await self.flows.async_configure(flow_id)
+            else:
+                raise ValueError("Invalid flow action")
+        # ConfigEntry data, form defaults and context can carry credentials.
+        output = {
+            k: result[k]
+            for k in ("flow_id", "type", "step_id", "menu_options", "errors", "reason")
+            if k in result
+        }
+        if result.get("handler") == "xiaomi_home":
+            if result.get("step_id") == "oauth" and result["type"] == "progress":
+                from urllib.parse import urlsplit
+
+                tag = result["description_placeholders"]["link_left"]
+                url = tag.split('"')[1]
+                if (
+                    urlsplit(url).netloc != "account.xiaomi.com"
+                    or urlsplit(url).scheme != "https"
+                ):
+                    raise ValueError("Invalid Xiaomi authorization URL")
+                output["authorization_url"] = url
+                output["port"] = self.hass.config.api.port
+            if result.get("step_id") == "homes_select" and result["type"] == "form":
+                for key, validator in result["data_schema"].schema.items():
+                    if str(key) == "home_infos":
+                        output["homes"] = validator.options
+        if schema := result.get("data_schema"):
+            output["fields"] = [str(field) for field in schema.schema]
+            if result["handler"] == "midea":
+                for field, validator in schema.schema.items():
+                    if str(field) == "device":
+                        output["devices"] = list(validator.container)
+                    elif str(field) == "server":
+                        output["servers"] = validator.config.get("options", [])
+        return output
