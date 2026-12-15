@@ -1,4 +1,5 @@
 import asyncio
+import subprocess
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -25,6 +26,15 @@ async def test_headless_device_lifecycle(tmp_path):
             "requires_platform",
         )
         assert (await link.load("../"))["status"] == "unsupported"
+        with patch(
+            "subprocess.run", side_effect=subprocess.TimeoutExpired("uv", 90)
+        ) as installer:
+            await link.search("wiz")
+            installer.assert_not_called()
+            assert (await link.load("wiz"))["status"] == "download_timeout"
+            installer.side_effect = subprocess.CalledProcessError(1, "uv")
+            assert (await link.load("wiz"))["status"] == "dependency_install_failed"
+        assert "wiz" not in link.hass.config.components
         assert "sun" not in link.hass.config.components
         assert (await link.load("sun"))["status"] == "loaded"
         assert (await link.load("wled"))["status"] == "loaded"

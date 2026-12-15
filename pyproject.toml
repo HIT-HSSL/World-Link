@@ -12,6 +12,8 @@ dependencies = [
     "homeassistant==2026.12.2",
     "async-upnp-client==0.49.0",
     "midea-local==15.5.0",
+    # Shared by Midea and python-roborock, which requires <4.
+    "pycryptodome==3.24.1",
     "wled==1.1.1",
 ]
 

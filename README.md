@@ -48,8 +48,13 @@ updates for review. Check the pinned wheels and repeat the tests before merging.
 The `loadable` field identifies integrations enabled for loading. HA's generated configuration flow index enables explicit setup without
 importing every component on startup. For an `unverified` entry with
 `config_flow=true`, an explicit load checks bundled manifests and their
-required dependencies. Missing packages and unsupported platform services
-are reported separately. No arbitrary dependencies are auto-installed. Loading does not pair a device.
+required dependencies. World-Link automatically installs missing, pinned requirements when
+loading a driver or starting configuration. Startup and search stay offline.
+The installer uses the worker's uv, constrains existing packages and stages
+wheels under the managed state directory before activation. Huawei LTE has
+one explicitly hash-pinned source distribution. Unpinned dependencies,
+version conflicts and unsupported platform services return distinct statuses.
+Callers supply only the integration domain. Loading does not pair a device.
 Use `await link.configure("start", integration="wled")` to open a flow,
 then pass its `flow_id` to `configure("submit", flow_id=..., input=...)`
 or `configure("cancel", flow_id=...)`. Keep authorization responses private.
@@ -67,9 +72,8 @@ The presence of a flow does not certify pairing or device control.
 
 ## Optional device integrations
 
-Install with `python -m pip install ".[cn]"` before starting World-Link.
-Without the required dependencies, search returns `requires_extra` and
-`extra="cn"`. Installation leaves the integrations inactive until loaded.
+Use `python -m pip install ".[cn]"` for offline preparation if desired.
+Otherwise, the first load resolves the selected integration on demand.
 
 | Domain | Configuration via `configure` |
 | --- | --- |
