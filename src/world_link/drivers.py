@@ -7,13 +7,14 @@ import sys
 import tempfile
 import zipfile
 from functools import cache
+from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
 from pathlib import Path
 
 from homeassistant import loader, setup
 
 from .downloads import extract
-from .driver_index import BUILTIN, INSTALLABLE, NAMES, WHEELS
+from .driver_index import BUILTIN, CN, INSTALLABLE, NAMES, WHEELS
 
 
 def _target(root, domain):
@@ -45,14 +46,39 @@ def _upstream():
     return json.loads(index.read_bytes())["integration"]
 
 
+@cache
+def _ready(domain):
+    # Read requirements from the matching HA release, including Tuya's ffmpeg dependency.
+    for component in (domain, "ffmpeg") if domain == "tuya" else (domain,):
+        path = files("homeassistant").joinpath("components", component, "manifest.json")
+        if not path.is_file():
+            return False
+        for requirement in json.loads(path.read_bytes()).get("requirements", []):
+            package, sep, expected = requirement.partition("==")
+            try:
+                if not sep or version(package) != expected:
+                    return False
+            except PackageNotFoundError:
+                return False
+    return True
+
+
 def _metadata(key, status):
-    info = _upstream().get(key, {})
+    info = {} if key in NAMES else _upstream().get(key, {})
     row = {
         "name": NAMES.get(key, info.get("name", key)),
         "status": status,
         "loadable": key in INSTALLABLE or key in BUILTIN,
     }
-    if key in WHEELS:
+    if key in CN:
+        row["setup"] = {
+            "roborock": "verification_code",
+            "tuya": "qr",
+            "huawei_lte": "router",
+        }[key]
+        row["loadable"] = status in ("installed", "loaded")
+        row["extra"] = "cn"
+    elif key in WHEELS:
         row["setup"] = (
             "host"
             if key in {"airgradient", "elgato", "nanoleaf", "heos"}
@@ -61,7 +87,7 @@ def _metadata(key, status):
         row["package"] = WHEELS[key][0].split("/")[-1]
     elif key == "xiaomi_home":
         row["setup"] = "oauth"
-    if key in _upstream():
+    if key in CN or key in BUILTIN or key in WHEELS or key in _upstream():
         row["source"] = "https://www.home-assistant.io/integrations/" + key + "/"
     return row
 
@@ -71,6 +97,8 @@ def _inventory(root):
     catalog = dict.fromkeys(_upstream(), "unverified")
     catalog.update(dict.fromkeys(BUILTIN, "builtin"))
     catalog.update(dict.fromkeys(INSTALLABLE, "not_installed"))
+    for domain in CN:
+        catalog[domain] = "installed" if _ready(domain) else "requires_extra"
     for key in WHEELS:
         if _target(root, key).is_dir():
             catalog[key] = "installed"
@@ -84,6 +112,13 @@ def _inventory(root):
 async def ensure_driver(hass, domain):
     """Resolve dependencies without starting a user configuration flow."""
     root = Path(hass.config.config_dir)
+    if domain in CN:
+        ready = await hass.async_add_executor_job(_ready, domain)
+        return (
+            {"status": "installed"}
+            if ready
+            else {"status": "requires_extra", "extra": "cn"}
+        )
     if domain in WHEELS:
         try:
             integration = await loader.async_get_integration(hass, domain)

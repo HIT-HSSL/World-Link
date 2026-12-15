@@ -251,6 +251,14 @@ class Setup:
                         output["homes"] = validator.options
         if schema := result.get("data_schema"):
             output["fields"] = [str(field) for field in schema.schema]
+            if result["handler"] == "roborock":
+                for field, validator in schema.schema.items():
+                    if str(field) == "region":
+                        output["regions"] = list(validator.config["options"])
+            if result["handler"] == "tuya" and result["step_id"] == "scan":
+                for field, validator in schema.schema.items():
+                    if str(field) == "QR":
+                        output["qr"] = validator.config["data"]
             if result["handler"] == "midea":
                 for field, validator in schema.schema.items():
                     if str(field) == "device":

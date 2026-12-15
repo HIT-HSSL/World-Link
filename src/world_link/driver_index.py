@@ -52,13 +52,15 @@ WHEELS = {
         "820fcaceb438042b3cf3b450326c7a388a7b159453f81a97464f47f3c5da2815",
     ),
 }
-INSTALLABLE = ("xiaomi_home", *WHEELS)
+CN = ("roborock", "tuya", "huawei_lte")
+INSTALLABLE = ("xiaomi_home", *WHEELS, *CN)
 NAMES = {
     "fully_kiosk": "Fully Kiosk Browser 平板",
     "adguard": "AdGuard Home 广告过滤",
     "heos": "HEOS 音箱",
     "squeezebox": "Squeezebox 音响",
     **BUILTIN,
+    "huawei_lte": "Huawei LTE 华为 路由器",
     "xiaomi_home": "Xiaomi Home 小米 米家",
     "airgradient": "AirGradient 空气质量传感器",
     "elgato": "Elgato Key Light 补光灯",

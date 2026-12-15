@@ -51,6 +51,21 @@ Use `await link.configure("start", integration="wled")` to open a flow,
 then pass its `flow_id` to `configure("submit", flow_id=..., input=...)`
 or `configure("cancel", flow_id=...)`. Keep authorization responses private.
 
+## Optional device integrations
+
+Install with `python -m pip install ".[cn]"` before starting World-Link.
+Without the required dependencies, search returns `requires_extra` and
+`extra="cn"`. Installation leaves the integrations inactive until loaded.
+
+| Domain | Configuration via `configure` |
+| --- | --- |
+| huawei_lte | Supply the local router URL and router credentials. Coverage is limited to compatible Huawei LTE routers and excludes Huawei Smart Life home automation. |
+| roborock | Choose from `regions` (including `cn`), submit the account email as `username` and the selected `region`, then submit `code`. |
+| tuya | Submit the app's `user_code`, render the returned `qr` payload privately for scanning, then submit an empty form after confirmation. Never log the QR payload. |
+
+Tests load all three HA components and exercise setup with simulated vendor
+responses for verification codes and QR issuance.
+
 ## Messaging
 
 Install with `python -m pip install ".[im]"` for QQ Bot and personal Weixin iLink.
@@ -80,7 +95,7 @@ run two managers against the same directory. Automated tests use fake gateways.
 
 ## Development
 
-Install the IM extra, `pytest` and `pytest-asyncio` alongside the package and run
+Install both extras (`.[im,cn]`), `pytest` and `pytest-asyncio` alongside the package and run
 `python -I -m pytest -q`. The test uses HA registries and a simulated light.
 Physical device control requires separate hardware validation.
 

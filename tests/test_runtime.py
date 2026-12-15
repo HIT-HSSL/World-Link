@@ -1,4 +1,5 @@
 import asyncio
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant import core
@@ -12,10 +13,10 @@ async def test_headless_device_lifecycle(tmp_path):
     async with open_link(tmp_path) as link:
         assert not {"http", "frontend"} & link.hass.config.components
         assert "midea" in await link.search("美的")
-        assert (await link.search("石头"))["roborock"]["loadable"] is False
+        assert "roborock" in await link.search("石头")
         assert "zha" in await link.search("zha")
         assert (await link.search("米家"))["xiaomi_home"]["status"] == "not_installed"
-        assert (await link.load("roborock"))["status"] == "unsupported"
+        assert (await link.load("zha"))["status"] == "unsupported"
         assert (await link.load("wled"))["status"] == "loaded"
         assert not (await link.configure("list"))["flows"]
         for domain, kind in [("wled", "form"), ("midea", "menu")]:
@@ -23,6 +24,38 @@ async def test_headless_device_lifecycle(tmp_path):
             assert flow["type"] == kind
             await link.configure("cancel", flow_id=flow["flow_id"])
 
+        for domain in ("huawei_lte", "roborock", "tuya"):
+            assert (await link.load(domain))["status"] == "loaded"
+            flow = await link.configure("start", integration=domain)
+            assert flow["type"] == "form"
+            if domain == "huawei_lte":
+                assert {"url", "username", "password"} <= set(flow["fields"])
+            elif domain == "roborock":
+                assert "cn" in flow["regions"]
+                with patch(
+                    "homeassistant.components.roborock.config_flow.RoborockApiClient.request_code_v4",
+                    new_callable=AsyncMock,
+                ):
+                    flow = await link.configure(
+                        "submit",
+                        flow_id=flow["flow_id"],
+                        input={"username": "test@example.invalid", "region": "cn"},
+                    )
+                assert "code" in flow["fields"]
+            else:
+                with patch(
+                    "homeassistant.components.tuya.config_flow.LoginControl.qr_code",
+                    return_value={"success": True, "result": {"qrcode": "test-qr"}},
+                ):
+                    flow = await link.configure(
+                        "submit",
+                        flow_id=flow["flow_id"],
+                        input={"user_code": "test-user"},
+                    )
+                assert flow["qr"] == "tuyaSmart--qrLogin?token=test-qr"
+            await link.configure("cancel", flow_id=flow["flow_id"])
+
+        assert "frontend" not in link.hass.config.components
         registry = entity_registry.async_get(link.hass)
         entry = registry.async_get_or_create("light", "demo", "test")
         link.hass.states.async_set(entry.entity_id, "off")
