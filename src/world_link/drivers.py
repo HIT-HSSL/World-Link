@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from contextlib import contextmanager
 from functools import cache
 from importlib import metadata
 from importlib.resources import files
@@ -237,7 +238,7 @@ def _inventory(root):
     catalog = dict.fromkeys(_upstream(), "unverified")
     catalog.update(dict.fromkeys(BUILTIN, "builtin"))
     catalog.update(dict.fromkeys(INSTALLABLE, "not_installed"))
-    for domain in CN:
+    for domain in (*CN, "wled"):
         status = plan(domain)["status"]
         catalog[domain] = (
             "not_installed" if status == "requires_dependencies" else status
@@ -317,3 +318,22 @@ async def load(hass, domain):
         if not await setup.async_setup_component(hass, domain, {}):
             return {"status": "setup_failed"}
     return _metadata(domain, "loaded")
+
+
+@contextmanager
+def exclusive_state(root):
+    # The OS releases the lock even if a worker exits unexpectedly.
+    with (root / ".world-link.lock").open("a+b") as handle:
+        handle.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise RuntimeError("Cannot lock World-Link state. Stop its worker first.") from exc
+        yield

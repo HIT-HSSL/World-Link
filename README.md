@@ -6,6 +6,27 @@ World-Link embeds Home Assistant Core in a Python process. You can search the
 integration catalog, run configuration flows, inspect device and entity registries,
 call services and subscribe to state changes without opening the HA dashboard.
 
+## Driver footprint
+
+Midea remains built in. WLED is fetched on first load. Install
+`python -m pip install ".[wled]"` to prepare it offline.
+
+Stop the worker and pass the state directory used by `open_link`.
+Preview the driver names and estimated bytes before applying changes.
+
+```sh
+python -m world_link.prune ./state
+python -m world_link.prune ./state --keep wled
+python -m world_link.prune ./state --keep wled --apply
+```
+
+Repeat `--keep` for additional drivers. Pruning preserves configured entries,
+including disabled devices, and shared dependencies declared by retained
+drivers. It only removes managed driver package directories for the current
+runtime. The HA distribution, custom components, credentials and virtual
+environment stay intact. The catalog remains searchable and a subsequent
+load can download the missing packages again.
+
 ## Quick start
 
 Use Python 3.14 in a dedicated virtual environment. From a checkout, run

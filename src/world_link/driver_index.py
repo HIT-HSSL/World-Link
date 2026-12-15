@@ -1,6 +1,6 @@
 """Offline driver metadata shared by the worker and the tool schemas."""
 
-BUILTIN = {"midea": "Midea 美的 美居", "wled": "WLED 灯"}
+BUILTIN = {"midea": "Midea 美的 美居"}
 # HA 2026.12.2 adapters. Only reviewed pure Python dependencies may be installed.
 WHEELS = {
     "lifx": (
@@ -60,6 +60,7 @@ NAMES = {
     "heos": "HEOS 音箱",
     "squeezebox": "Squeezebox 音响",
     **BUILTIN,
+    "wled": "WLED 灯",
     "huawei_lte": "Huawei LTE 华为 路由器",
     "xiaomi_home": "Xiaomi Home 小米 米家",
     "airgradient": "AirGradient 空气质量传感器",

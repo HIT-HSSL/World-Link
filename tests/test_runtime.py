@@ -7,11 +7,14 @@ from homeassistant import core
 from homeassistant.helpers import entity_registry
 
 from world_link import open_link
+from world_link.prune import prune
 
 
 @pytest.mark.asyncio
 async def test_headless_device_lifecycle(tmp_path):
     async with open_link(tmp_path) as link:
+        with pytest.raises(RuntimeError):
+            await asyncio.to_thread(prune, tmp_path, apply=True)
         assert not {"http", "frontend"} & link.hass.config.components
         assert "midea" in await link.search("美的")
         before = set(link.hass.config.components)

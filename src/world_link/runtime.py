@@ -20,6 +20,13 @@ async def open_link(
     directory: Path, *, discovery: bool = False, name: str = "World-Link"
 ):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with drivers.exclusive_state(directory):
+        async with _start(directory, discovery, name) as link:
+            yield link
+
+
+@asynccontextmanager
+async def _start(directory, discovery, name):
     # HA mounts this import namespace once at bootstrap, before any driver downloads.
     (directory / "custom_components").mkdir(mode=0o700, exist_ok=True)
     await asyncio.to_thread(drivers.mount_wheels, directory)
