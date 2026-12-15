@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest an improvement to the runtime or API.
+title: "[Feature] "
+body:
+  - type: textarea
+    id: usecase
+    attributes:
+      label: What workflow is blocked?
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What should happen?
+      description: Include an example and how you would verify it.
+    validations:
+      required: true

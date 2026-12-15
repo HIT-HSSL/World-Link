@@ -12,17 +12,25 @@ dependencies = [
     "homeassistant==2026.12.2",
     "async-upnp-client==0.49.0",
     "midea-local==15.5.0",
-    "wled==1.1.1",
+    # Shared by Midea and python-roborock, which requires <4.
+    "pycryptodome==3.24.1",
 ]
 
 [project.optional-dependencies]
+wled = ["wled==1.1.1"]
+cn = [
+    "huawei-lte-api==1.11.0", "url-normalize==3.1.0",
+    "python-roborock==7.26.1", "vacuum-map-parser-roborock==0.1.5",
+    "tuya-device-handlers==2026.12.2", "tuya-device-sharing-sdk==0.2.15",
+    "ha-ffmpeg==3.2.2",
+]
 im = ["qqbot-agent-sdk==1.2.2","httpx>=0.27","cryptography>=42"]
 
 [project.urls]
 Repository = "https://github.com/HIT-HSSL/World-Link"
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-asyncio>=1", "ruff>=0.9"]
+dev = ["wled==1.1.1", "pytest>=8", "pytest-asyncio>=1", "ruff>=0.9"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

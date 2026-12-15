@@ -20,6 +20,13 @@ async def open_link(
     directory: Path, *, discovery: bool = False, name: str = "World-Link"
 ):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with drivers.exclusive_state(directory):
+        async with _start(directory, discovery, name) as link:
+            yield link
+
+
+@asynccontextmanager
+async def _start(directory, discovery, name):
     # HA mounts this import namespace once at bootstrap, before any driver downloads.
     (directory / "custom_components").mkdir(mode=0o700, exist_ok=True)
     await asyncio.to_thread(drivers.mount_wheels, directory)
@@ -183,10 +190,13 @@ class WorldLink:
         return self.hass.bus.async_listen(event_type, receive)
 
 
+CONFIGURABLE = drivers.FLOW_DOMAINS.union(BUILTIN, INSTALLABLE)
+
+
 class Setup:
     """Only expose native setup through programmatic controls, never agent tools."""
 
-    def __init__(self, hass, *, integrations=(*BUILTIN, *INSTALLABLE)):
+    def __init__(self, hass, *, integrations=CONFIGURABLE):
         self.integrations = integrations
         self.hass = hass
         self.flows = hass.config_entries.flow
@@ -205,10 +215,21 @@ class Setup:
         if action == "start":
             if args["integration"] not in allowed:
                 raise ValueError("Unsupported integration")
-            if args["integration"] in INSTALLABLE:
+            if (
+                args["integration"] in CONFIGURABLE
+                and args["integration"] not in BUILTIN
+            ):
                 status = await drivers.ensure_driver(self.hass, args["integration"])
                 if status["status"] != "installed":
-                    return {"type": "abort", "reason": status["status"]}
+                    return {
+                        "type": "abort",
+                        "reason": status["status"],
+                        **{
+                            k: status[k]
+                            for k in ("missing", "extra", "components")
+                            if k in status
+                        },
+                    }
             result = await self.flows.async_init(
                 args["integration"], context={"source": "user"}
             )
@@ -249,12 +270,20 @@ class Setup:
                 for key, validator in result["data_schema"].schema.items():
                     if str(key) == "home_infos":
                         output["homes"] = validator.options
-        if schema := result.get("data_schema"):
-            output["fields"] = [str(field) for field in schema.schema]
-            if result["handler"] == "midea":
-                for field, validator in schema.schema.items():
-                    if str(field) == "device":
-                        output["devices"] = list(validator.container)
-                    elif str(field) == "server":
-                        output["servers"] = validator.config.get("options", [])
+        if result["type"] == "external":
+            from urllib.parse import urlsplit
+
+            url = result["url"]
+            parsed = urlsplit(url)
+            if (
+                parsed.scheme != "https"
+                or not parsed.hostname
+                or parsed.username is not None
+            ):
+                raise ValueError("Invalid authorization URL")
+            output["authorization_url"] = url
+        if result["type"] in ("form", "menu"):
+            from .forms import fields
+
+            output["fields"] = fields(result.get("data_schema"))
         return output

@@ -6,6 +6,27 @@ World-Link embeds Home Assistant Core in a Python process. You can search the
 integration catalog, run configuration flows, inspect device and entity registries,
 call services and subscribe to state changes without opening the HA dashboard.
 
+## Driver footprint
+
+Midea remains built in. WLED is fetched on first load. Install
+`python -m pip install ".[wled]"` to prepare it offline.
+
+Stop the worker and pass the state directory used by `open_link`.
+Preview the driver names and estimated bytes before applying changes.
+
+```sh
+python -m world_link.prune ./state
+python -m world_link.prune ./state --keep wled
+python -m world_link.prune ./state --keep wled --apply
+```
+
+Repeat `--keep` for additional drivers. Pruning preserves configured entries,
+including disabled devices, and shared dependencies declared by retained
+drivers. It only removes managed driver package directories for the current
+runtime. The HA distribution, custom components, credentials and virtual
+environment stay intact. The catalog remains searchable and a subsequent
+load can download the missing packages again.
+
 ## Quick start
 
 Use Python 3.14 in a dedicated virtual environment. From a checkout, run
@@ -45,11 +66,44 @@ updates for review. Check the pinned wheels and repeat the tests before merging.
 | airgradient, elgato, nanoleaf, broadlink, openrgb, hyperion, govee_light_local, lifx, fully_kiosk, heos, squeezebox, adguard | SHA-256 verified dependency download, component load and initial configuration flow |
 | xiaomi_home | Optional external integration. Review the [upstream license](https://github.com/XiaoMi/ha_xiaomi_home/tree/v0.5.0) before downloading. Pairing has not been verified here. |
 
-The `loadable` field identifies integrations enabled for loading. An
-`unverified` result is searchable only. Loading does not pair a device.
+The `loadable` field identifies integrations enabled for loading. HA's generated configuration flow index enables explicit setup without
+importing every component on startup. For an `unverified` entry with
+`config_flow=true`, an explicit load checks bundled manifests and their
+required dependencies. World-Link automatically installs missing, pinned requirements when
+loading a driver or starting configuration. Startup and search stay offline.
+The installer uses the worker's uv, constrains existing packages and stages
+wheels under the managed state directory before activation. Huawei LTE has
+one explicitly hash-pinned source distribution. Unpinned dependencies,
+version conflicts and unsupported platform services return distinct statuses.
+Callers supply only the integration domain. Loading does not pair a device.
 Use `await link.configure("start", integration="wled")` to open a flow,
 then pass its `flow_id` to `configure("submit", flow_id=..., input=...)`
 or `configure("cancel", flow_id=...)`. Keep authorization responses private.
+
+### Operator configuration API
+
+Render the current step, then submit only the operator's answers. Menus
+take `next_step_id`. Forms carry `fields` with `key`, `type`, `required` and
+`sensitive`. Choices have `options` with typed values and display labels.
+QR fields contain private `data` and take no input. Never log forms or answers.
+For external steps open `authorization_url` privately. Poll progress via
+`get` until the next step. Stop on `abort` or `create_entry` and cancel any
+unfinished flow when leaving. Unknown selectors require a capable client.
+The presence of a flow does not certify pairing or device control.
+
+## Optional device integrations
+
+Use `python -m pip install ".[cn]"` for offline preparation if desired.
+Otherwise, the first load resolves the selected integration on demand.
+
+| Domain | Configuration via `configure` |
+| --- | --- |
+| huawei_lte | Supply the local router URL and router credentials. Coverage is limited to compatible Huawei LTE routers and excludes Huawei Smart Life home automation. |
+| roborock | Choose from the region field options (including `cn`), submit the account email as `username` and the selected `region`, then submit `code`. |
+| tuya | Submit the app's `user_code`, render the returned `qr_code` field privately for scanning, then submit an empty form after confirmation. Never log the QR payload. |
+
+Tests load all three HA components and exercise setup with simulated vendor
+responses for verification codes and QR issuance.
 
 ## Messaging
 
@@ -80,7 +134,7 @@ run two managers against the same directory. Automated tests use fake gateways.
 
 ## Development
 
-Install the IM extra, `pytest` and `pytest-asyncio` alongside the package and run
+Install both extras (`.[im,cn]`), `pytest` and `pytest-asyncio` alongside the package and run
 `python -I -m pytest -q`. The test uses HA registries and a simulated light.
 Physical device control requires separate hardware validation.
 
@@ -89,3 +143,7 @@ World-Link is derived from the headless device provider in
 of the agent, its resource namespace and its session infrastructure.
 See [LICENSE](LICENSE) for the Apache License 2.0. Third-party integrations
 retain their own licenses.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, driver requests and testing.
