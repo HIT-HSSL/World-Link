@@ -45,11 +45,25 @@ updates for review. Check the pinned wheels and repeat the tests before merging.
 | airgradient, elgato, nanoleaf, broadlink, openrgb, hyperion, govee_light_local, lifx, fully_kiosk, heos, squeezebox, adguard | SHA-256 verified dependency download, component load and initial configuration flow |
 | xiaomi_home | Optional external integration. Review the [upstream license](https://github.com/XiaoMi/ha_xiaomi_home/tree/v0.5.0) before downloading. Pairing has not been verified here. |
 
-The `loadable` field identifies integrations enabled for loading. An
-`unverified` result is searchable only. Loading does not pair a device.
+The `loadable` field identifies integrations enabled for loading. HA's generated configuration flow index enables explicit setup without
+importing every component on startup. For an `unverified` entry with
+`config_flow=true`, an explicit load checks bundled manifests and their
+required dependencies. Missing packages and unsupported platform services
+are reported separately. No arbitrary dependencies are auto-installed. Loading does not pair a device.
 Use `await link.configure("start", integration="wled")` to open a flow,
 then pass its `flow_id` to `configure("submit", flow_id=..., input=...)`
 or `configure("cancel", flow_id=...)`. Keep authorization responses private.
+
+### Operator configuration API
+
+Render the current step, then submit only the operator's answers. Menus
+take `next_step_id`. Forms carry `fields` with `key`, `type`, `required` and
+`sensitive`. Choices have `options` with typed values and display labels.
+QR fields contain private `data` and take no input. Never log forms or answers.
+For external steps open `authorization_url` privately. Poll progress via
+`get` until the next step. Stop on `abort` or `create_entry` and cancel any
+unfinished flow when leaving. Unknown selectors require a capable client.
+The presence of a flow does not certify pairing or device control.
 
 ## Optional device integrations
 
@@ -60,8 +74,8 @@ Without the required dependencies, search returns `requires_extra` and
 | Domain | Configuration via `configure` |
 | --- | --- |
 | huawei_lte | Supply the local router URL and router credentials. Coverage is limited to compatible Huawei LTE routers and excludes Huawei Smart Life home automation. |
-| roborock | Choose from `regions` (including `cn`), submit the account email as `username` and the selected `region`, then submit `code`. |
-| tuya | Submit the app's `user_code`, render the returned `qr` payload privately for scanning, then submit an empty form after confirmation. Never log the QR payload. |
+| roborock | Choose from the region field options (including `cn`), submit the account email as `username` and the selected `region`, then submit `code`. |
+| tuya | Submit the app's `user_code`, render the returned `qr_code` field privately for scanning, then submit an empty form after confirmation. Never log the QR payload. |
 
 Tests load all three HA components and exercise setup with simulated vendor
 responses for verification codes and QR issuance.

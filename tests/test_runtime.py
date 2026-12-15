@@ -13,15 +13,31 @@ async def test_headless_device_lifecycle(tmp_path):
     async with open_link(tmp_path) as link:
         assert not {"http", "frontend"} & link.hass.config.components
         assert "midea" in await link.search("美的")
+        before = set(link.hass.config.components)
+        catalog = await link.search()
+        assert catalog["sun"]["config_flow"]
+        assert set(link.hass.config.components) == before
         assert "roborock" in await link.search("石头")
         assert "zha" in await link.search("zha")
         assert (await link.search("米家"))["xiaomi_home"]["status"] == "not_installed"
-        assert (await link.load("zha"))["status"] == "unsupported"
+        assert (await link.load("zha"))["status"] in (
+            "requires_dependencies",
+            "requires_platform",
+        )
+        assert (await link.load("../"))["status"] == "unsupported"
+        assert "sun" not in link.hass.config.components
+        assert (await link.load("sun"))["status"] == "loaded"
         assert (await link.load("wled"))["status"] == "loaded"
         assert not (await link.configure("list"))["flows"]
         for domain, kind in [("wled", "form"), ("midea", "menu")]:
             flow = await link.configure("start", integration=domain)
             assert flow["type"] == kind
+            if kind == "menu":
+                flow = await link.configure(
+                    "submit", flow_id=flow["flow_id"], input={"next_step_id": "search"}
+                )
+                assert flow["fields"][0]["key"] == "ip_address"
+                assert flow["fields"][0]["type"] == "text"
             await link.configure("cancel", flow_id=flow["flow_id"])
 
         for domain in ("huawei_lte", "roborock", "tuya"):
@@ -29,9 +45,15 @@ async def test_headless_device_lifecycle(tmp_path):
             flow = await link.configure("start", integration=domain)
             assert flow["type"] == "form"
             if domain == "huawei_lte":
-                assert {"url", "username", "password"} <= set(flow["fields"])
+                assert {"url", "username", "password"} <= {
+                    f["key"] for f in flow["fields"]
+                }
+                assert next(f for f in flow["fields"] if f["key"] == "password")[
+                    "sensitive"
+                ]
             elif domain == "roborock":
-                assert "cn" in flow["regions"]
+                region = next(f for f in flow["fields"] if f["key"] == "region")
+                assert "cn" in {o["value"] for o in region["options"]}
                 with patch(
                     "homeassistant.components.roborock.config_flow.RoborockApiClient.request_code_v4",
                     new_callable=AsyncMock,
@@ -41,7 +63,7 @@ async def test_headless_device_lifecycle(tmp_path):
                         flow_id=flow["flow_id"],
                         input={"username": "test@example.invalid", "region": "cn"},
                     )
-                assert "code" in flow["fields"]
+                assert flow["fields"][0]["type"] == "password"
             else:
                 with patch(
                     "homeassistant.components.tuya.config_flow.LoginControl.qr_code",
@@ -52,7 +74,7 @@ async def test_headless_device_lifecycle(tmp_path):
                         flow_id=flow["flow_id"],
                         input={"user_code": "test-user"},
                     )
-                assert flow["qr"] == "tuyaSmart--qrLogin?token=test-qr"
+                assert flow["fields"][0]["data"] == "tuyaSmart--qrLogin?token=test-qr"
             await link.configure("cancel", flow_id=flow["flow_id"])
 
         assert "frontend" not in link.hass.config.components

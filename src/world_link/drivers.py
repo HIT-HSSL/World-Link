@@ -7,14 +7,17 @@ import sys
 import tempfile
 import zipfile
 from functools import cache
-from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
 from pathlib import Path
 
 from homeassistant import loader, setup
+from homeassistant.generated.config_flows import FLOWS
+from homeassistant.util.package import is_installed
 
 from .downloads import extract
 from .driver_index import BUILTIN, CN, INSTALLABLE, NAMES, WHEELS
+
+FLOW_DOMAINS = frozenset(FLOWS["integration"])
 
 
 def _target(root, domain):
@@ -43,24 +46,45 @@ def _install(root, domain):
 @cache
 def _upstream():
     index = files("homeassistant").joinpath("generated", "integrations.json")
-    return json.loads(index.read_bytes())["integration"]
+    rows = json.loads(index.read_bytes())["integration"]
+    for domain in FLOW_DOMAINS:
+        rows.setdefault(domain, {})
+    return rows
 
 
 @cache
-def _ready(domain):
-    # Read requirements from the matching HA release, including Tuya's ffmpeg dependency.
-    for component in (domain, "ffmpeg") if domain == "tuya" else (domain,):
+def _requirements(domain):
+    pending = [domain]
+    seen = set()
+    packages = set()
+    while pending:
+        component = pending.pop()
+        if component in seen:
+            continue
+        seen.add(component)
         path = files("homeassistant").joinpath("components", component, "manifest.json")
         if not path.is_file():
-            return False
-        for requirement in json.loads(path.read_bytes()).get("requirements", []):
-            package, sep, expected = requirement.partition("==")
-            try:
-                if not sep or version(package) != expected:
-                    return False
-            except PackageNotFoundError:
-                return False
-    return True
+            return None
+        manifest = json.loads(path.read_bytes())
+        packages.update(manifest.get("requirements", []))
+        pending.extend(manifest.get("dependencies", []))
+    return sorted(packages), seen
+
+
+def plan(domain):
+    """Check bundled manifests without importing or initializing the integration."""
+    if domain not in FLOW_DOMAINS or not (deps := _requirements(domain)):
+        return {"status": "unsupported"}
+    packages, components = deps
+    blocked = sorted(components & {"http", "frontend", "hassio", "onboarding"})
+    if blocked:
+        return {"status": "requires_platform", "components": blocked}
+    missing = [r for r in packages if not is_installed(r)]
+    if missing:
+        if domain in CN:
+            return {"status": "requires_extra", "extra": "cn", "missing": missing}
+        return {"status": "requires_dependencies", "missing": missing}
+    return {"status": "installed"}
 
 
 def _metadata(key, status):
@@ -70,12 +94,12 @@ def _metadata(key, status):
         "status": status,
         "loadable": key in INSTALLABLE or key in BUILTIN,
     }
+    if key in FLOW_DOMAINS:
+        row["config_flow"] = True
+        row["setup"] = "config_flow"
+        if status == "loaded":
+            row["loadable"] = True
     if key in CN:
-        row["setup"] = {
-            "roborock": "verification_code",
-            "tuya": "qr",
-            "huawei_lte": "router",
-        }[key]
         row["loadable"] = status in ("installed", "loaded")
         row["extra"] = "cn"
     elif key in WHEELS:
@@ -87,7 +111,7 @@ def _metadata(key, status):
         row["package"] = WHEELS[key][0].split("/")[-1]
     elif key == "xiaomi_home":
         row["setup"] = "oauth"
-    if key in CN or key in BUILTIN or key in WHEELS or key in _upstream():
+    if key in FLOW_DOMAINS or key in BUILTIN or key in WHEELS or key in _upstream():
         row["source"] = "https://www.home-assistant.io/integrations/" + key + "/"
     return row
 
@@ -98,7 +122,7 @@ def _inventory(root):
     catalog.update(dict.fromkeys(BUILTIN, "builtin"))
     catalog.update(dict.fromkeys(INSTALLABLE, "not_installed"))
     for domain in CN:
-        catalog[domain] = "installed" if _ready(domain) else "requires_extra"
+        catalog[domain] = plan(domain)["status"]
     for key in WHEELS:
         if _target(root, key).is_dir():
             catalog[key] = "installed"
@@ -112,13 +136,10 @@ def _inventory(root):
 async def ensure_driver(hass, domain):
     """Resolve dependencies without starting a user configuration flow."""
     root = Path(hass.config.config_dir)
-    if domain in CN:
-        ready = await hass.async_add_executor_job(_ready, domain)
-        return (
-            {"status": "installed"}
-            if ready
-            else {"status": "requires_extra", "extra": "cn"}
-        )
+    if domain in FLOW_DOMAINS and domain not in WHEELS:
+        if (root / "custom_components" / domain).exists():
+            return {"status": "custom_override"}
+        return await hass.async_add_executor_job(plan, domain)
     if domain in WHEELS:
         try:
             integration = await loader.async_get_integration(hass, domain)
@@ -164,10 +185,10 @@ async def catalog(hass, query):
 
 
 async def load(hass, domain):
-    if domain not in (*INSTALLABLE, *BUILTIN):
+    if domain not in FLOW_DOMAINS and domain not in INSTALLABLE:
         return {"status": "unsupported"}
     if domain not in hass.config.components:
-        if domain in INSTALLABLE:
+        if domain not in BUILTIN:
             result = await ensure_driver(hass, domain)
             if result["status"] != "installed":
                 return result
