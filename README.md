@@ -105,6 +105,78 @@ Otherwise, the first load resolves the selected integration on demand.
 Tests load all three HA components and exercise setup with simulated vendor
 responses for verification codes and QR issuance.
 
+## Local driver trials
+
+Use the public API on the object returned by `open_link`. The host application
+controls who may stage, inspect or activate a local integration. No agent
+runtime is required.
+
+| Call | Result |
+| --- | --- |
+| `await link.stage_driver(domain, source)` | Store a valid single Python module and report diagnostics, trial status and verification. |
+| `await link.search(domain)` | Find a staged, installed or loaded integration without running a draft. |
+| `await link.review_driver(domain)` | Read the generated manifest, exact source and installation digest. |
+| `await link.install_driver(domain, reviewed_digest)` | Activate the reviewed files. An obsolete digest returns `review_required`. |
+| `await link.restore_drivers()` | Explicitly restore successfully activated local integrations after restart. |
+
+Use a domain starting with `wa_` followed by a lowercase letter and up to 47
+lowercase letters, digits or underscores. The UTF-8 source must fit in 32 KiB
+and define `async def async_setup(hass, config)`. No dependencies are installed.
+Installed components are never overwritten. Keep the managed state private.
+Existing `driver-drafts` and `custom_components` directories retain their format.
+
+Staging never executes a draft in the live runtime. Without a trusted profile,
+`trial.code` is `no_profile` and `verified` is false. On an appropriately
+configured Linux host, staging automatically runs an isolated functional test.
+The trial reports `passed`, `failed` or `unverified`. A failed check can include
+`phase`, `failed_check`, an exception category and an operator-supplied hint.
+The trial's `source_sha256` identifies the tested source. The separate digest
+from review covers both files.
+
+### Operator profiles
+
+Use a dedicated self-contained Python environment and a Linux system manager
+with systemd. The launcher must already have root privileges. The test service
+uses a dynamic unprivileged user, a separate root and private devices and
+network. Only use a runtime tree free of sensitive data. A 150-second deadline
+applies. Isolation or startup errors leave the source unverified.
+
+Use `/etc/world-link/driver-trials` or set `WORLD_LINK_TRIAL_DIR` to an absolute
+operator-controlled directory. The directory and both profile files must be
+root-owned, non-symlinks and not writable by other users. Keep ancestors
+protected. The mounted Python module and runtime files must be readable by
+the service user. Keep credentials and production addresses out of profiles.
+
+For a domain such as `wa_lab_sensor`, supply these two files.
+
+* `wa_lab_sensor.json` holds an ordered object of check names and hints, starting
+  with `install`. For example, use
+  `{"install":"Check async_setup","read":"Publish sensor.lab with value 21"}`.
+* `wa_lab_sensor.py` supplies an async context manager and the functional test.
+  The disposable guest stages, reviews and installs the draft in a fresh
+  directory before calling the test. A minimal profile follows.
+
+```python
+from contextlib import asynccontextmanager
+
+
+@asynccontextmanager
+async def simulator():
+    yield "21"
+
+
+async def exercise(link, expected, step, passed):
+    step("readback", "read")
+    if (await link.get_state("sensor.lab"))["state"] != expected:
+        raise AssertionError
+    passed()
+```
+
+The driver and the assertions share an interpreter. A pass provides functional
+evidence only. Review the actual files independently before installation.
+Installation runs code in the live host with its privileges. Keep installation
+and restoration restricted to trusted operators.
+
 ## Messaging
 
 Install with `python -m pip install ".[im]"` for QQ Bot and personal Weixin iLink.

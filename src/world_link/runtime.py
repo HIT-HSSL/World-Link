@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from homeassistant import bootstrap, core, loader
 from homeassistant.helpers import area_registry, device_registry, entity_registry
 
-from . import drivers
+from . import drivers, local_drivers
 from .driver_index import BUILTIN, INSTALLABLE
 from .inventory import import_inventory
 
@@ -118,6 +118,30 @@ class WorldLink:
     async def load(self, domain):
         async with self._lock:
             return await drivers.load(self.hass, domain)
+
+    async def stage_driver(self, domain: str, source: str):
+        """Store a draft and, when configured, test it outside this instance."""
+        async with self._lock:
+            return await local_drivers.process(
+                self.hass, "write", domain, source=source
+            )
+
+    async def review_driver(self, domain: str):
+        """Return the files and installation digest for independent review."""
+        async with self._lock:
+            return await local_drivers.process(self.hass, "review", domain)
+
+    async def install_driver(self, domain: str, digest: str):
+        """Run the exact reviewed revision in this instance. Trusted callers only."""
+        async with self._lock:
+            return await local_drivers.process(
+                self.hass, "insert", domain, digest=digest
+            )
+
+    async def restore_drivers(self):
+        """Explicitly reload previously activated local integrations on startup."""
+        async with self._lock:
+            await local_drivers.restore(self.hass)
 
     async def configure(self, action, **params):
         async with self._lock:

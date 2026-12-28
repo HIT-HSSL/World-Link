@@ -25,6 +25,7 @@ from uv import find_uv_bin
 
 from .downloads import extract
 from .driver_index import BUILTIN, CN, INSTALLABLE, NAMES, WHEELS
+from .local_drivers import staged_domains
 
 FLOW_DOMAINS = frozenset(FLOWS["integration"])
 
@@ -253,6 +254,8 @@ def _inventory(root):
         domain = path.parent.name
         if re.fullmatch("[a-z][a-z0-9_]{0,63}", domain):
             catalog[domain] = "installed"
+    for domain in staged_domains(root):
+        catalog.setdefault(domain, "staged")
     return catalog
 
 
