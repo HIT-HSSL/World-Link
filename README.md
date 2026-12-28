@@ -6,6 +6,52 @@ World-Link embeds Home Assistant Core in a Python process. You can search the
 integration catalog, run configuration flows, inspect device and entity registries,
 call services and subscribe to state changes without opening the HA dashboard.
 
+## Device capabilities
+
+Use `async with link.open_devices(push) as catalog` to receive a versioned
+device catalog. The callback receives `devices/changed` and `devices/event`.
+After a change, read `catalog.snapshot()` again. Its `snapshot` contains the
+revision and device contracts, and `integrations` maps IDs to their sources.
+Invoke an advertised action with
+`await catalog.call(device_id, name, args, revision=snapshot["revision"])`.
+The caller must enforce the advertised permissions before dispatch.
+
+An installed integration can declare capabilities for a registered HA entity
+of any domain. For example, inside setup, given an entity registry entry
+`entry` and a device client `meter`:
+
+```python
+from world_link import Action, register_capabilities
+
+async def sample(args):
+    value = await meter.measure(args["nm"])
+    hass.states.async_set(entry.entity_id, "ready", {"reading": value})
+    return {"reading": value}
+
+def fields(name, schema):
+    return {"type": "object", "properties": {name: schema},
+            "required": [name], "additionalProperties": False}
+
+number = {"type": "number"}
+unregister = register_capabilities(
+    hass, entry,
+    state_fields={"reading": number},
+    actions={"sample": Action(
+        "Sample", "Measure at a wavelength in nm", sample,
+        fields("nm", {"type": "integer", "minimum": 1}), fields("reading", number),
+    )},
+)
+```
+
+Publish initial state with HA and call `unregister()` on unload. Declarations
+replace the entity's built-in HA defaults. The primary entity supplies
+`get_state` (device:read) and `state_changed`, exposing the state string and
+only listed attributes. Each custom action requires device:write. Its async
+handler receives a single dictionary. Use closed, inline JSON object schemas
+for its arguments and result. Only the schemas cross the process boundary.
+World-Link rejects stale revisions and checks input and output. A driver
+must register again at setup after restart.
+
 ## Driver footprint
 
 Midea remains built in. WLED is fetched on first load. Install

@@ -147,6 +147,18 @@ class WorldLink:
         async with self._lock:
             return await self._flows.configure({"action": action, **params})
 
+    @asynccontextmanager
+    async def open_devices(self, push):
+        """Publish device contracts and dispatch only advertised actions."""
+        from .catalog import DeviceCatalog
+
+        devices = DeviceCatalog(self)
+        await devices.projection.start(push)
+        try:
+            yield devices
+        finally:
+            await devices.projection.stop()
+
     async def fetch_inventory(self):
         return await import_inventory(self)
 
