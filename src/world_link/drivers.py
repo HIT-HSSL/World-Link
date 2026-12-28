@@ -28,6 +28,7 @@ from .driver_index import BUILTIN, CN, INSTALLABLE, NAMES, WHEELS
 from .local_drivers import staged_domains
 
 FLOW_DOMAINS = frozenset(FLOWS["integration"])
+CONFIGURABLE = FLOW_DOMAINS.union(BUILTIN, INSTALLABLE)
 
 
 def _target(root, domain):
@@ -211,9 +212,9 @@ def _metadata(key, status):
     row = {
         "name": NAMES.get(key, info.get("name", key)),
         "status": status,
-        "loadable": key in INSTALLABLE or key in BUILTIN,
+        "loadable": False,
     }
-    if key in FLOW_DOMAINS:
+    if key in CONFIGURABLE:
         row["config_flow"] = True
         row["setup"] = "config_flow"
         row["loadable"] = status not in ("requires_platform", "unsupported")
@@ -311,7 +312,7 @@ async def catalog(hass, query):
 
 
 async def load(hass, domain):
-    if domain not in FLOW_DOMAINS and domain not in INSTALLABLE:
+    if domain not in CONFIGURABLE:
         return {"status": "unsupported"}
     if domain not in hass.config.components:
         if domain not in BUILTIN:

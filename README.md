@@ -126,11 +126,18 @@ wheels under the managed state directory before activation. Huawei LTE has
 one explicitly hash-pinned source distribution. Unpinned dependencies,
 version conflicts and unsupported platform services return distinct statuses.
 Callers supply only the integration domain. Loading does not pair a device.
-Use `await link.configure("start", integration="wled")` to open a flow,
-then pass its `flow_id` to `configure("submit", flow_id=..., input=...)`
-or `configure("cancel", flow_id=...)`. Keep authorization responses private.
+Use `config_flow` to decide whether to offer configuration. The `setup`
+hint distinguishes host entry, OAuth and standard configuration flows.
 
 ### Operator configuration API
+
+Use `await link.configure("start", integration="wled")` to open a flow.
+When operating on a specific integration, pass its domain on every request.
+For example, `await link.configure("list", integration="wled")` returns only
+WLED flows. Calls to `get`, `submit` and `cancel` with `integration="wled"`
+and a `flow_id` from another integration are rejected before the flow changes.
+An operator managing all allowed integrations can omit `integration` after
+starting the flow.
 
 Render the current step, then submit only the operator's answers. Menus
 take `next_step_id`. Forms carry `fields` with `key`, `type`, `required` and

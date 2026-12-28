@@ -11,7 +11,8 @@ from homeassistant import bootstrap, core, loader
 from homeassistant.helpers import area_registry, device_registry, entity_registry
 
 from . import drivers, local_drivers
-from .driver_index import BUILTIN, INSTALLABLE
+from .driver_index import BUILTIN
+from .drivers import CONFIGURABLE
 from .inventory import import_inventory
 
 
@@ -144,6 +145,7 @@ class WorldLink:
             await local_drivers.restore(self.hass)
 
     async def configure(self, action, **params):
+        """Scope setup to the requested integration when one is supplied."""
         async with self._lock:
             return await self._flows.configure({"action": action, **params})
 
@@ -226,9 +228,6 @@ class WorldLink:
         return self.hass.bus.async_listen(event_type, receive)
 
 
-CONFIGURABLE = drivers.FLOW_DOMAINS.union(BUILTIN, INSTALLABLE)
-
-
 class Setup:
     """Only expose native setup through programmatic controls, never agent tools."""
 
@@ -240,22 +239,23 @@ class Setup:
     async def configure(self, args):
         action = args["action"]
         allowed = self.integrations
+        domain = args.get("integration")
+        if (action == "start" or "integration" in args) and (
+            not isinstance(domain, str) or domain not in allowed
+        ):
+            raise ValueError("Unsupported integration")
         if action == "list":
             return {
                 "flows": [
                     {"flow_id": f["flow_id"], "integration": f["handler"]}
                     for f in self.flows.async_progress()
                     if f["handler"] in allowed
+                    and (domain is None or f["handler"] == domain)
                 ]
             }
         if action == "start":
-            if args["integration"] not in allowed:
-                raise ValueError("Unsupported integration")
-            if (
-                args["integration"] in CONFIGURABLE
-                and args["integration"] not in BUILTIN
-            ):
-                status = await drivers.ensure_driver(self.hass, args["integration"])
+            if domain in CONFIGURABLE and domain not in BUILTIN:
+                status = await drivers.ensure_driver(self.hass, domain)
                 if status["status"] != "installed":
                     return {
                         "type": "abort",
@@ -266,14 +266,14 @@ class Setup:
                             if k in status
                         },
                     }
-            result = await self.flows.async_init(
-                args["integration"], context={"source": "user"}
-            )
+            result = await self.flows.async_init(domain, context={"source": "user"})
         else:
             flow_id = args["flow_id"]
             result = self.flows.async_get(flow_id)
             if result["handler"] not in allowed:
                 raise ValueError("Unsupported integration")
+            if domain is not None and result["handler"] != domain:
+                raise ValueError("Flow does not belong to this integration")
             if action == "cancel":
                 self.flows.async_abort(flow_id)
                 return {"type": "cancelled"}
