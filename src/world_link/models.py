@@ -5,6 +5,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
+from typing import Literal
+
+type ToolEffect = Literal["read_only", "effectful"]
+
+
+def validate_effect(effect: ToolEffect) -> None:
+    if effect not in ("read_only", "effectful"):
+        raise ValueError("tool effect must be read_only or effectful")
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,7 +30,7 @@ class MappedTool:
     description: str
     input_schema: Mapping[str, object]
     output_schema: Mapping[str, object]
-    required_grants: frozenset[str]
+    effect: ToolEffect
     entity_id: str
     domain: str
     operation: str
@@ -33,7 +41,7 @@ class MappedTool:
     def __post_init__(self) -> None:
         object.__setattr__(self, "input_schema", _freeze_mapping(self.input_schema))
         object.__setattr__(self, "output_schema", _freeze_mapping(self.output_schema))
-        object.__setattr__(self, "required_grants", frozenset(self.required_grants))
+        validate_effect(self.effect)
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,4 +86,4 @@ def _freeze(value: object) -> object:
     return value
 
 
-__all__ = ("MappedDevice", "MappedEvent", "MappedTool", "SourceIdentity")
+__all__ = ("MappedDevice", "MappedEvent", "MappedTool", "SourceIdentity", "ToolEffect")

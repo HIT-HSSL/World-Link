@@ -10,7 +10,7 @@ from typing import Any
 from homeassistant.components.fan import FanEntityFeature
 
 from .inventory import HAEntity
-from .models import MappedTool, SourceIdentity
+from .models import MappedTool, SourceIdentity, ToolEffect
 
 DOMAINS = frozenset(
     {
@@ -126,7 +126,7 @@ def state_tool(entity: HAEntity, configured_unit: str | None) -> MappedTool:
         object_schema({}, []),
         object_schema(properties, required),
         "get_state",
-        "device:read",
+        effect="read_only",
     )
 
 
@@ -160,7 +160,6 @@ def action_tools(
                 ),
                 _accepted_schema(),
                 "set_power",
-                "device:write",
             )
         )
     if _fan_speed_supported(entity):
@@ -176,7 +175,6 @@ def action_tools(
                 ),
                 _accepted_schema(),
                 "set_percentage",
-                "device:write",
             )
         )
     if entity.domain == "light":
@@ -201,7 +199,6 @@ def action_tools(
                     ),
                     _accepted_schema(),
                     "set_brightness",
-                    "device:write",
                 )
             )
         minimum = _integer(entity.attributes.get("min_color_temp_kelvin"))
@@ -224,7 +221,6 @@ def action_tools(
                     object_schema({"color_temperature": schema}, ["color_temperature"]),
                     _accepted_schema(),
                     "set_color_temperature",
-                    "device:write",
                 )
             )
         if modes & _COLOR_MODES:
@@ -244,7 +240,6 @@ def action_tools(
                     ),
                     _accepted_schema(),
                     "set_color",
-                    "device:write",
                 )
             )
     if entity.domain == "climate":
@@ -270,7 +265,6 @@ def action_tools(
                     object_schema({"temperature": schema}, ["temperature"]),
                     _accepted_schema(),
                     "set_temperature",
-                    "device:write",
                 )
             )
         for name, attribute, title, description in (
@@ -303,7 +297,6 @@ def action_tools(
                         ),
                         _accepted_schema(),
                         name,
-                        "device:write",
                     )
                 )
     return tuple(tools)
@@ -317,8 +310,8 @@ def tool(
     input_schema: Mapping[str, object],
     output_schema: Mapping[str, object],
     operation: str,
-    grant: str,
     *,
+    effect: ToolEffect = "effectful",
     generation: str | None = None,
 ) -> MappedTool:
     return MappedTool(
@@ -327,7 +320,7 @@ def tool(
         description,
         input_schema,
         output_schema,
-        frozenset({grant}),
+        effect,
         entity.entity_id,
         entity.domain,
         operation,

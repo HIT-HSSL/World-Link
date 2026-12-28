@@ -3,11 +3,13 @@
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from uuid import uuid4
 
 from homeassistant.helpers import entity_registry
 from jsonschema import Draft202012Validator
+
+from .models import ToolEffect, validate_effect
 
 CHANGED = "world_link_capabilities_changed"
 _REGISTRY = "world_link.entity_capabilities"
@@ -15,13 +17,17 @@ _REGISTRY = "world_link.entity_capabilities"
 
 @dataclass(frozen=True, slots=True)
 class Action:
-    """A write operation bound to a device by its integration."""
+    """An integration operation. Mark it read_only only if it has no side effects."""
 
     title: str
     description: str
     handler: Callable[[dict], Awaitable[Mapping]]
     input_schema: dict
     output_schema: dict
+    effect: ToolEffect = field(default="effectful", kw_only=True)
+
+    def __post_init__(self):
+        validate_effect(self.effect)
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,12 +82,10 @@ def register_capabilities(hass, entity, *, state_fields=None, actions=None):
                 or schema.get("additionalProperties") is not False
             ):
                 raise ValueError("action needs closed object schemas")
-        declared[name] = Action(
-            action.title,
-            action.description,
-            action.handler,
-            deepcopy(action.input_schema),
-            deepcopy(action.output_schema),
+        declared[name] = replace(
+            action,
+            input_schema=deepcopy(action.input_schema),
+            output_schema=deepcopy(action.output_schema),
         )
 
     entries = registry(hass)

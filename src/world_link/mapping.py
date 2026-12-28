@@ -78,7 +78,7 @@ def compile_mapping(
                     {"state": {"type": "string"}, **spec.state_fields}, ["state"]
                 ),
                 "get_state",
-                "device:read",
+                effect="read_only",
                 generation=spec.generation,
             )
         else:
@@ -95,7 +95,7 @@ def compile_mapping(
                         action.input_schema,
                         action.output_schema,
                         name,
-                        "device:write",
+                        effect=action.effect,
                         generation=spec.generation,
                     )
                     for name, action in spec.actions.items()
@@ -250,7 +250,7 @@ def _mapping_fingerprint(
                         "description": tool.description,
                         "input": _plain(tool.input_schema),
                         "output": _plain(tool.output_schema),
-                        "grants": sorted(tool.required_grants),
+                        "effect": tool.effect,
                         "entity": tool.entity_id,
                         "operation": tool.operation,
                         "generation": tool.generation,

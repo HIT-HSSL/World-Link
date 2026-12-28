@@ -68,12 +68,25 @@ async def test_installed_capabilities_override_defaults_and_revoke(lab):
         calls.append(args)
         return {}
 
+    async def inspect(args):
+        return {}
+
     def install():
         return register_capabilities(
             link.hass,
             link.entity,
             state_fields={"level": {"type": "integer"}},
-            actions={"pulse": Action("Pulse", "Pulse once", pulse, EMPTY, EMPTY)},
+            actions={
+                "pulse": Action("Pulse", "Pulse once", pulse, EMPTY, EMPTY),
+                "inspect": Action(
+                    "Inspect",
+                    "Read diagnostics",
+                    inspect,
+                    EMPTY,
+                    EMPTY,
+                    effect="read_only",
+                ),
+            },
         )
 
     unload = install()
@@ -82,13 +95,19 @@ async def test_installed_capabilities_override_defaults_and_revoke(lab):
     try:
         first = catalog.snapshot()["snapshot"]
         (device,) = first["devices"]
-        assert {t["name"] for t in device["tools"]} == {"get_state", "pulse"}
+        assert {t["name"]: t["effect"] for t in device["tools"]} == {
+            "get_state": "read_only",
+            "inspect": "read_only",
+            "pulse": "effectful",
+        }
+        assert all("requiredGrants" not in t for t in device["tools"])
         key = device["id"]
 
         async def call(name, **args):
             return await catalog.call(key, name, args, revision=first["revision"])
 
         assert await call("get_state") == {"state": "on", "level": 2}
+        assert await call("inspect") == {}
         with pytest.raises(LookupError):
             await call("set_power", state="off")
         with pytest.raises(ValueError):
@@ -120,7 +139,10 @@ async def test_installed_capabilities_override_defaults_and_revoke(lab):
         remove()
         await catalog.refresh()
         (original,) = catalog.snapshot()["snapshot"]["devices"]
-        assert "pulse" not in {t["name"] for t in original["tools"]}
+        assert {t["name"]: t["effect"] for t in original["tools"]} == {
+            "get_state": "read_only",
+            "set_power": "effectful",
+        }
         revision = catalog.snapshot()["snapshot"]["revision"]
         install()
         # Even during the debounce window, the older default must not run.
@@ -143,6 +165,8 @@ async def test_unknown_domain_requires_explicit_actions_and_checks_results(lab):
             return {"unexpected": 1}
 
         action = Action("Scan", "Scan once", bad_result, EMPTY, EMPTY)
+        with pytest.raises(ValueError, match="effect"):
+            Action("Scan", "Scan once", bad_result, EMPTY, EMPTY, effect="allow")
         with pytest.raises(ValueError, match="reserved"):
             register_capabilities(link.hass, link.entity, actions={"get_state": action})
         with pytest.raises(ValueError, match="inline"):
