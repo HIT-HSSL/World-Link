@@ -48,7 +48,7 @@ def snapshot_payload(snapshot: Any) -> Mapping[str, object]:
                     "description": tool.description,
                     "inputSchema": plain(tool.input_schema),
                     "outputSchema": plain(tool.output_schema),
-                    "requiredGrants": sorted(tool.required_grants),
+                    "effect": tool.effect,
                     "fastPath": tool.fast_path,
                 }
             )

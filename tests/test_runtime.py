@@ -7,7 +7,36 @@ from homeassistant import core
 from homeassistant.helpers import entity_registry
 
 from world_link import open_link
+from world_link.driver_index import BUILTIN, INSTALLABLE
 from world_link.prune import prune
+
+
+async def check_scoped_setup(link):
+    with pytest.raises(ValueError, match="Unsupported integration"):
+        await link.configure("start", integration="unknown_integration")
+    flow = await link.configure("start", integration="midea")
+    flow_id = flow["flow_id"]
+    expected = {"flows": [{"flow_id": flow_id, "integration": "midea"}]}
+    assert await link.configure("list", integration="midea") == expected
+    assert await link.configure("list", integration="wled") == {"flows": []}
+    with pytest.raises(ValueError, match="Unsupported integration"):
+        await link.configure("list", integration="")
+    for action in ("get", "submit", "cancel"):
+        with pytest.raises(ValueError, match="Flow does not belong"):
+            await link.configure(action, integration="wled", flow_id=flow_id, input={})
+    assert await link.configure("list") == expected
+    current = await link.configure("get", integration="midea", flow_id=flow_id)
+    assert current["type"] == "menu"
+    step = await link.configure(
+        "submit",
+        integration="midea",
+        flow_id=flow_id,
+        input={"next_step_id": "search"},
+    )
+    assert step["type"] == "form"
+    cancelled = await link.configure("cancel", integration="midea", flow_id=flow_id)
+    assert cancelled == {"type": "cancelled"}
+    assert await link.configure("list") == {"flows": []}
 
 
 @pytest.mark.asyncio
@@ -20,6 +49,9 @@ async def test_headless_device_lifecycle(tmp_path):
         before = set(link.hass.config.components)
         catalog = await link.search()
         assert catalog["sun"]["config_flow"]
+        assert all(catalog[key]["config_flow"] for key in (*BUILTIN, *INSTALLABLE))
+        assert catalog["xiaomi_home"]["setup"] == "oauth"
+        assert catalog["nanoleaf"]["setup"] == "host"
         assert set(link.hass.config.components) == before
         assert "roborock" in await link.search("石头")
         assert "zha" in await link.search("zha")
@@ -42,6 +74,7 @@ async def test_headless_device_lifecycle(tmp_path):
         assert (await link.load("sun"))["status"] == "loaded"
         assert (await link.load("wled"))["status"] == "loaded"
         assert not (await link.configure("list"))["flows"]
+        await check_scoped_setup(link)
         for domain, kind in [("wled", "form"), ("midea", "menu")]:
             flow = await link.configure("start", integration=domain)
             assert flow["type"] == kind

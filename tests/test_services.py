@@ -164,7 +164,7 @@ async def test_fan_percentage_requires_declared_speed_support(features) -> None:
         assert "set_percentage" not in compiled.devices[device].tools
         return
     speed = compiled.devices[device].tools["set_percentage"]
-    assert speed.required_grants == {"device:write"}
+    assert speed.effect == "effectful"
     assert await dispatcher.call(device, "get_state", {}) == {
         "power": "on",
         "percentage": 66,

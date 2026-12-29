@@ -14,7 +14,8 @@ After a change, read `catalog.snapshot()` again. Its `snapshot` contains the
 revision and device contracts, and `integrations` maps IDs to their sources.
 Invoke an advertised action with
 `await catalog.call(device_id, name, args, revision=snapshot["revision"])`.
-The caller must enforce the advertised permissions before dispatch.
+Each tool advertises its `effect`, independently of the `fastPath` hint.
+The caller enforces its own authorization and approval policy before dispatch.
 
 An installed integration can declare capabilities for a registered HA entity
 of any domain. For example, inside setup, given an entity registry entry
@@ -45,10 +46,13 @@ unregister = register_capabilities(
 
 Publish initial state with HA and call `unregister()` on unload. Declarations
 replace the entity's built-in HA defaults. The primary entity supplies
-`get_state` (device:read) and `state_changed`, exposing the state string and
-only listed attributes. Each custom action requires device:write. Its async
-handler receives a single dictionary. Use closed, inline JSON object schemas
-for its arguments and result. Only the schemas cross the process boundary.
+`get_state` and `state_changed`, exposing the state string and only listed
+attributes. The `get_state` tool has effect `read_only`. Every custom action
+defaults to `effectful`. Set `effect="read_only"` on an `Action` only when
+it has no side effects. For example, reading a cached value qualifies, while
+starting a new measurement changes device state. Each async handler receives
+a single dictionary. Use closed, inline JSON object schemas for its arguments
+and result. Handlers stay in the integration process.
 World-Link rejects stale revisions and checks input and output. A driver
 must register again at setup after restart.
 
@@ -122,11 +126,18 @@ wheels under the managed state directory before activation. Huawei LTE has
 one explicitly hash-pinned source distribution. Unpinned dependencies,
 version conflicts and unsupported platform services return distinct statuses.
 Callers supply only the integration domain. Loading does not pair a device.
-Use `await link.configure("start", integration="wled")` to open a flow,
-then pass its `flow_id` to `configure("submit", flow_id=..., input=...)`
-or `configure("cancel", flow_id=...)`. Keep authorization responses private.
+Use `config_flow` to decide whether to offer configuration. The `setup`
+hint distinguishes host entry, OAuth and standard configuration flows.
 
 ### Operator configuration API
+
+Use `await link.configure("start", integration="wled")` to open a flow.
+When operating on a specific integration, pass its domain on every request.
+For example, `await link.configure("list", integration="wled")` returns only
+WLED flows. Calls to `get`, `submit` and `cancel` with `integration="wled"`
+and a `flow_id` from another integration are rejected before the flow changes.
+An operator managing all allowed integrations can omit `integration` after
+starting the flow.
 
 Render the current step, then submit only the operator's answers. Menus
 take `next_step_id`. Forms carry `fields` with `key`, `type`, `required` and
