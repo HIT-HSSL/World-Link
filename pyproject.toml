@@ -10,7 +10,7 @@ requires-python = ">=3.14,<3.15"
 license = "Apache-2.0"
 dependencies = [
     "jsonschema>=4.18",
-    "homeassistant==2026.12.2",
+    "homeassistant==2026.12.3",
     "async-upnp-client==0.49.0",
     "midea-local==15.5.0",
     # Shared by Midea and python-roborock, which requires <4.
